@@ -1,0 +1,68 @@
+name: Build Windows release
+
+on:
+  push:
+    tags:
+      - v0.4.0
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Stage llama.cpp CPU runtime
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'llama-runtime.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'llama-runtime'
+          $url = 'https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-cpu-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $expectedHash = '5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef'
+          $actualHash = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $expectedHash) {
+            throw 'The downloaded llama.cpp runtime did not match the pinned SHA-256.'
+          }
+          Expand-Archive -Path $archive -DestinationPath $extract
+          $server = Get-ChildItem -Path $extract -Filter 'llama-server.exe' -Recurse | Select-Object -First 1
+          if (-not $server) {
+            throw 'llama-server.exe was not present in the downloaded runtime.'
+          }
+          New-Item -ItemType Directory -Path '.\runtime\cpu' -Force | Out-Null
+          Get-ChildItem -Path $server.DirectoryName -File | Copy-Item -Destination '.\runtime\cpu' -Force
+
+      - name: Build application
+        shell: pwsh
+        run: .\build_windows.ps1
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            throw 'Inno Setup compiler was not found after installation.'
+          }
+          & $iscc '.\GuideAI.iss'
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Inno Setup failed to create the installer.'
+          }
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME .\installer\GuideAI-Setup-0.4.0.exe --title "GuideAI 0.4.0" --notes "Windows installer for GuideAI 0.4.0. The first launch downloads approximately 2.75 GB of model files."

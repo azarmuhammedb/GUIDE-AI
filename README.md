@@ -52,6 +52,10 @@ finished app do not need Python or PowerShell.
 4. Install Inno Setup, then compile `GuideAI.iss` with `ISCC.exe`.
 5. The installer is written to `installer\GuideAI-Setup-0.4.0.exe`.
 
+The `v0.4.0` Git tag also triggers a GitHub Actions build that stages the
+pinned llama.cpp CPU runtime and publishes the installer to the repository's
+Releases page.
+
 The installer contains the app and llama.cpp runtime. It downloads the Qwen model
 the first time the user opens GuideAI. Test the installer on a clean Windows PC
 before sharing it.
